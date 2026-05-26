@@ -1,0 +1,81 @@
+# ─────────────────────────────────────────────────────────────
+# Avance 4: docker-compose.yml — Arquitectura de Microservicios
+# Servicios: API Node.js + MongoDB + Redis (caché)
+# ─────────────────────────────────────────────────────────────
+
+version: '3.8'
+
+services:
+
+  # ── Microservicio 1: API Principal ──────────────────────────
+  api:
+    build: .
+    container_name: ecommerce_api
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - MONGODB_URI=mongodb://mongo:27017/ecommerce_db
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_EXPIRES_IN=7d
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - ecommerce_network
+    volumes:
+      - ./logs:/app/logs
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/', r => r.statusCode === 200 ? process.exit(0) : process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # ── Microservicio 2: Base de Datos MongoDB ───────────────────
+  mongo:
+    image: mongo:7.0
+    container_name: ecommerce_mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      - MONGO_INITDB_DATABASE=ecommerce_db
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - ecommerce_network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ── Microservicio 3: Redis (caché para optimización) ─────────
+  redis:
+    image: redis:7-alpine
+    container_name: ecommerce_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - ecommerce_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+# ── Redes y Volúmenes ─────────────────────────────────────────
+networks:
+  ecommerce_network:
+    driver: bridge
+
+volumes:
+  mongo_data:
+    driver: local
